@@ -1,0 +1,3 @@
+# Commands run with work/<slug>/ as cwd; game lives in game/.
+lint: cd game && node --check js/data.js && node --check js/sim.js && node --check js/render.js && node --check js/game.js && node --check tests/smoke.js
+smoke: cd game && node tests/smoke.js
