@@ -38,15 +38,15 @@
   function setScreen(name) {
     screen = name;
     if (!hasDOM()) return;
-    ["title", "briefing", "play", "end"].forEach(n => {
+    ["title", "briefing", "play", "pause", "end"].forEach(n => {
       const el = $("screen-" + n); if (el) el.style.display = n === name ? "block" : "none";
     });
     if (name === "end") {
       const won = s && s.status === "won";
-      $("endTitle").textContent = won ? "VICTORY" : "DEFEAT";
+      $("endTitle").textContent = won ? "Victory!" : "Defeat";
       $("endText").textContent = won
-        ? `The field is ours — ${s.result}. The line holds.`
-        : `The squad is spent — ${s ? s.result : ""}. Refit and try again.`;
+        ? `The field is ours: ${s.result}. The line holds.`
+        : `The squad is spent: ${s ? s.result : ""}. Refit and try again.`;
       const alive = s ? s.units.filter(u => u.side === "player" && u.alive).length : 0;
       $("endStats").textContent = `Survivors: ${alive}/5 · Time: ${s ? s.time.toFixed(0) : 0}s`;
       if (won) sfx.win(); else sfx.lose();
@@ -64,14 +64,7 @@
   }
 
   function toWorld(e) {
-    const cv = $("scene");
-    const r = cv.getBoundingClientRect();
-    const W = D.cols, H = D.rows;
-    // must mirror render.js transform — recompute from view size
-    const view = { w: r.width, h: r.height };
-    const ts = Math.min(view.w / W, view.h / H) * 0.94;
-    const ox = (view.w - W * ts) / 2, oy = (view.h - H * ts) / 2 - ts * 0.4;
-    return { x: (e.clientX - r.left - ox) / ts, y: (e.clientY - r.top - oy) / ts, ts, ox, oy };
+    return REN.toWorld(e.clientX, e.clientY);
   }
 
   function init() {
@@ -84,7 +77,7 @@
       if (e.button === 2) { // right click: move order
         const ids = [...selected];
         if (!ids.length) return;
-        SIM.issueOrder(s, ids, w.x, w.y);
+        SIM.issueOrder(s, ids, w.x - 0.5, w.y - 0.5); // the sim adds half a tile
         const now = performance.now() / 1000;
         for (const u of s.units) if (ids.includes(u.id) && u.alive) u._fx = { x: w.x, y: w.y, t: now };
         sfx.order();
@@ -122,7 +115,7 @@
     window.addEventListener("keydown", e => {
       if (e.key === "a" || e.key === "A") selectAll();
       if (e.key === "Escape") toTitle();
-      if (e.key === "m" || e.key === "M") { muted = !muted; $("muteBtn").textContent = muted ? "MUTED" : "SOUND"; }
+      if (e.key === "m" || e.key === "M") { muted = !muted; $("muteBtn").textContent = muted ? "Sound off" : "Sound on"; }
     });
     $("btnNew").onclick = newGame;
     $("btnBegin").onclick = launch;
@@ -132,7 +125,7 @@
     $("btnQuitTitle").onclick = toTitle;
     $("btnAgain").onclick = newGame;
     $("btnTitle2").onclick = toTitle;
-    $("muteBtn").onclick = () => { muted = !muted; $("muteBtn").textContent = muted ? "MUTED" : "SOUND"; };
+    $("muteBtn").onclick = () => { muted = !muted; $("muteBtn").textContent = muted ? "Sound off" : "Sound on"; };
     setScreen("title");
     requestAnimationFrame(frame);
   }
@@ -147,7 +140,6 @@
       if (s.status === "won" || s.status === "lost") setScreen("end");
       sfxWatch();
       renderHUD();
-      drawDragBox();
     }
     if (hasDOM() && $("scene")) drawScene();
     requestAnimationFrame(frame);
@@ -166,31 +158,15 @@
   function renderHUD() {
     const pa = s.units.filter(u => u.side === "player" && u.alive).length;
     const ea = s.units.filter(u => u.side === "enemy" && u.alive).length;
-    $("squadText").textContent = `SQUAD ${pa}/5 · HOSTILES ${ea}/5`;
-    $("flagText").textContent = s.flags.map((f, i) => `FLAG ${i + 1}: ${f.owner ? f.owner.toUpperCase() : Math.round(Math.max(f.cap.player, f.cap.enemy) * 100) + "%"}`).join("  ");
+    $("squadText").textContent = `Squad ${pa} of 5 · Hostiles ${ea} of 5`;
+    $("flagText").textContent = s.flags.map((f, i) => `Flag ${i + 1}: ${f.owner ? (f.owner === "player" ? "ours" : "enemy") : Math.round(Math.max(f.cap.player, f.cap.enemy) * 100) + "%"}`).join("  ");
     $("timeText").textContent = `${s.time.toFixed(0)}s`;
   }
 
-  function drawDragBox() {
-    if (!drag || !hasDOM()) return;
-    const cv = $("scene"), ctx = cv.getContext("2d");
-    const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.setLineDash([4, 4]);
-    ctx.strokeRect(Math.min(drag.x0, drag.x1) - cv.getBoundingClientRect().left,
-                   Math.min(drag.y0, drag.y1) - cv.getBoundingClientRect().top,
-                   Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
-    ctx.setLineDash([]);
-  }
-
   function drawScene() {
-    const cv = $("scene"); if (!cv || !s) return;
-    const ctx = cv.getContext("2d");
-    const dpr = window.devicePixelRatio || 1;
-    const view = { w: cv.clientWidth || 960, h: cv.clientHeight || 540 };
-    if (cv.width !== Math.round(view.w * dpr)) { cv.width = Math.round(view.w * dpr); cv.height = Math.round(view.h * dpr); }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    REN.render(ctx, s, view, performance.now() / 1000);
+    // no game on the title screen: the renderer then draws the title backdrop
+    const box = drag && [toWorld({ clientX: drag.x0, clientY: drag.y0 }), toWorld({ clientX: drag.x1, clientY: drag.y1 })];
+    REN.render($("scene").getContext("2d"), screen === "title" ? null : s, { drag: box });
   }
 
   const GF = { newGame, launch, toTitle, setScreen, selectAll };

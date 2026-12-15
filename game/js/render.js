@@ -1,281 +1,70 @@
-/* render.js — Canvas renderer for the WWII tactics sim.
-   Pseudo-3D battlefield: textured farmland, hedgerows, rubble,
-   helmeted soldiers with rifles/medic packs/MG teams, flag capture
-   rings, tracers on fire, dust on death. */
+/* render.js — countryside battlefield renderer: hedges, stone barns, sandbags and small soldiers. */
 (function (root) {
   "use strict";
 
-  const FX = (typeof window !== "undefined" ? window.FX : require("./fx.js"));
+  const TS = 40, VW = 660, VH = 576, OX = 10, OY = 48; // tile size, stage that always fits, board offset (room for the status bar)
+  const INK = "#1c1a12", FONT = "'Arial Rounded MT Bold','Trebuchet MS',sans-serif";
+  const D = root.GF_DATA, SIDE = { player: ["#7aa2e8", "#4a6cb8", "#5aa7ff"], enemy: ["#b8a494", "#84685c", "#ff6a55"] };
+  let prev = null;
+  const X = x => OX + x * TS, Y = y => OY + y * TS;
 
-  // renderer-side flourish state (not sim)
-  let parts = [];
-  let lastHp = new Map();
-  let lastFrame = 0;
+  // ---------- scenery ----------
+  function leafy(g, x, y, r, seed, c) { const b = []; for (let i = 0; i < 6; i++) { const a = i / 6 * FX.TAU + seed; b.push([x + Math.cos(a) * r * 0.55, y + Math.sin(a) * r * 0.42, r * (0.55 + FX.rnd(seed + i) * 0.16)]); } g.beginPath(); for (const [a, e, q] of b) { g.moveTo(a + q, e); g.arc(a, e, q, 0, FX.TAU); } g.strokeStyle = INK; g.lineWidth = 4; g.stroke(); g.fillStyle = c[1]; g.fill(); for (const [a, e, q] of b) { FX.disc(g, a - 1.5, e - 3, q * 0.66); g.fillStyle = c[0]; g.fill(); } }
+  function tree(g, x, y, k, seed) { FX.shadow(g, x + 6, y + 2, 26 * k, 10 * k, 0.28); FX.box(g, x - 4 * k, y - 22 * k, 8 * k, 24 * k, 3); FX.ink(g, "#7a5438", 2, INK); leafy(g, x, y - 38 * k, 25 * k, seed, FX.rnd(seed) > 0.7 ? ["#d8b84a", "#a0802c"] : ["#86b84e", "#4a7c38"]); }
+  function field(g, v) {
+    g.translate(-v.x, -v.y); g.fillStyle = "#8fb35a"; g.fillRect(v.x, v.y, v.w, v.h); const plots = ["#d8bc62", "#7aa048", "#b4984e", "#98b85c"];
+    for (let i = 0; i < 10; i++) for (const side of [-1, 1]) { const w = 190, x = side < 0 ? OX - 30 - w - (i % 2) * 200 : VW - OX + 30 + (i % 2) * 200, y = v.y - 20 + Math.floor(i / 2) * 150; FX.box(g, x, y, w, 140, 8); g.fillStyle = plots[(i + (side > 0 ? 1 : 0)) % 4]; g.fill(); g.save(); g.clip(); g.strokeStyle = "rgba(60,50,10,.2)"; g.lineWidth = 4; for (let k = -10; k < 30; k++) { g.beginPath(); g.moveTo(x + k * 14, y); g.lineTo(x + k * 14 + (i % 3) * 40, y + 140); g.stroke(); } g.restore(); g.strokeStyle = "#5c8438"; g.lineWidth = 9; FX.box(g, x, y, w, 140, 8); g.stroke(); }
+    const bw = D.cols * TS, bh = D.rows * TS; g.fillStyle = FX.fade(g, 0, OY, 0, OY + bh, ["#a2c868", "#82ac50"]); g.fillRect(OX, OY, bw, bh); for (let y = 0; y < D.rows; y++) for (let x = 0; x < D.cols; x++) if ((x + y) % 2) { g.fillStyle = "rgba(255,255,190,.07)"; g.fillRect(X(x), Y(y), TS, TS); }
+    for (const [c, w] of [["rgba(90,70,30,.25)", 50], ["#c8a872", 42], ["#d8bc88", 28]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(X(1), Y(6.5)); g.lineTo(X(4.4), Y(6.6)); g.bezierCurveTo(X(6), Y(6.6), X(6), Y(6.5), X(8), Y(6.5)); g.lineTo(X(15), Y(6.5)); g.stroke(); } FX.disc(g, X(8), Y(6.5), 62, 40); g.fillStyle = "#d8bc88"; g.fill();
+    for (let i = 0; i < 9; i++) { const x = X(1.6 + FX.rnd(i) * 12.6), y = Y(1.6 + FX.rnd(i + 40) * 9.8), r = 9 + FX.rnd(i + 8) * 8; FX.disc(g, x, y, r * 1.3, r * 0.85); g.fillStyle = "rgba(90,66,34,.35)"; g.fill(); FX.disc(g, x, y + 1.5, r * 0.8, r * 0.45); g.fillStyle = "rgba(60,42,22,.45)"; g.fill(); }
+    for (let i = 0; i < 330; i++) { const x = v.x + FX.rnd(i + 2) * v.w, y = v.y + FX.rnd(i + 77) * v.h; g.strokeStyle = "rgba(60,100,40,.5)"; g.lineWidth = 1.6; g.beginPath(); for (const d of [-2.5, 0, 2.5]) { g.moveTo(x + d * 0.4, y); g.lineTo(x + d, y - 5); } g.stroke(); if (i % 8 === 0) { FX.disc(g, x + 7, y, 2); g.fillStyle = ["#fff", "#e8504a", "#ffe27a"][i % 3]; g.fill(); } }
+    for (let i = 0; i < 46; i++) { const s = i % 2 ? -1 : 1; tree(g, s < 0 ? OX - 26 - FX.rnd(i) * (OX - v.x) : VW - OX + 26 + FX.rnd(i) * (v.x + v.w - VW), v.y + 40 + i / 46 * v.h, 0.8 + FX.rnd(i + 4) * 0.6, i); }
+  }
+  function stone(ctx, x, y, w, h, seed) { FX.box(ctx, x, y - 9, w, h + 9, 4); FX.ink(ctx, "#8c8678", 2.2, INK); FX.box(ctx, x + 1.5, y - 8, w - 3, h - 3, 4); ctx.fillStyle = "#c4bca8"; ctx.fill(); ctx.strokeStyle = "rgba(60,50,40,.4)"; ctx.lineWidth = 1.4; for (let i = 0; i < w / 13; i++) { const q = x + i * 13 + FX.rnd(seed + i) * 5; ctx.beginPath(); ctx.moveTo(q, y - 8); ctx.lineTo(q + 2, y + h - 10); ctx.stroke(); ctx.beginPath(); ctx.moveTo(q + 5, y + h - 9); ctx.lineTo(q + 5, y + h); ctx.stroke(); } if (w > h) { ctx.beginPath(); ctx.moveTo(x + 2, y + h * 0.35); ctx.lineTo(x + w - 2, y + h * 0.35); ctx.stroke(); } }
+  function barn(ctx, x, y, w) { FX.shadow(ctx, x + w / 2 + 8, y + TS, w / 2 + 6, 9, 0.3); FX.box(ctx, x, y + 6, w, TS - 6, 3); FX.ink(ctx, "#e0d4b8", 2.6, INK); for (const d of [0.14, 0.72]) { FX.box(ctx, x + w * d, y + 17, 22, 15, 2); FX.ink(ctx, "#5a7a9a", 2.2, INK); ctx.beginPath(); ctx.moveTo(x + w * d + 11, y + 17); ctx.lineTo(x + w * d + 11, y + 32); ctx.stroke(); } FX.box(ctx, x + w / 2 - 14, y + 14, 28, 26, 2); FX.ink(ctx, "#8c4a34", 2.4, INK); ctx.beginPath(); ctx.moveTo(x + w / 2, y + 14); ctx.lineTo(x + w / 2, y + 40); ctx.stroke(); FX.poly(ctx, [x - 7, y + 12, x + 9, y - 24, x + w - 9, y - 24, x + w + 7, y + 12]); FX.ink(ctx, "#c8583c", 2.8, INK); ctx.save(); ctx.clip(); ctx.strokeStyle = "rgba(90,20,10,.4)"; ctx.lineWidth = 2; for (let r = 0; r < 4; r++) for (let i = 0; i < w / 10 + 2; i++) { ctx.beginPath(); ctx.arc(x - 6 + i * 10 + (r % 2) * 5, y - 24 + r * 9, 5, 0, Math.PI); ctx.stroke(); } ctx.restore(); FX.poly(ctx, [x + w * 0.62, y - 14, x + w * 0.7, y - 18, x + w * 0.78, y - 9, x + w * 0.72, y - 1, x + w * 0.64, y - 4]); FX.ink(ctx, "#3a2a24", 2, INK); }
+  function sandbags(ctx, x, y, w) { FX.shadow(ctx, x + w / 2 + 4, y + TS - 2, w / 2 + 2, 8, 0.3); for (let r = 0; r < 3; r++) for (let i = 0; i < w / 20 - (r % 2 ? 0 : 0); i++) { FX.box(ctx, x + i * 20 - (r % 2) * 6 + 3, y + 22 - r * 13, 23, 15, 7); FX.ink(ctx, ["#b89a64", "#cbae78", "#dcc290"][r], 2.2, INK); ctx.beginPath(); ctx.moveTo(x + i * 20 - (r % 2) * 6 + 9, y + 27 - r * 13); ctx.lineTo(x + i * 20 - (r % 2) * 6 + 17, y + 27 - r * 13); ctx.lineWidth = 1.2; ctx.stroke(); } }
+  function hedge(ctx, x, y, seed, t) { FX.shadow(ctx, x + TS / 2 + 4, y + TS - 3, 24, 8, 0.28); const s = Math.sin(t * 1.3 + seed) * 0.6; leafy(ctx, x + TS / 2 + s, y + 14, 23, seed, ["#6aa848", "#356a34"]); for (let i = 0; i < 4; i++) { FX.disc(ctx, x + 8 + FX.rnd(seed + i) * 24 + s, y + 3 + FX.rnd(seed + i + 9) * 20, 2.4); ctx.fillStyle = i % 2 ? "#ffd0e0" : "#fff"; ctx.fill(); } }
+  let blocks = null;
+  function layout() { const b = []; D.map.forEach((row, y) => { for (let x = 0; x < D.cols; x++) { const c = row[x]; if (c === "h") b.push([y + 0.9, (g, t) => hedge(g, X(x), Y(y), x * 3 + y, t)]); if (c !== "#" || x === 0 || y === 0 || x === D.cols - 1 || y === D.rows - 1) continue; let n = 1; while (row[x + n] === "#") n++; const x0 = x; b.push([y + 0.9, g => (n > 2 ? barn : sandbags)(g, X(x0), Y(y), n * TS)]); x += n - 1; } }); const w = D.cols * TS, h = D.rows * TS; b.push([0.5, g => stone(g, OX, OY, w, TS * 0.55, 1)], [D.rows - 0.4, g => stone(g, OX, Y(D.rows - 0.55), w, TS * 0.55, 5)]); for (let y = 1; y < D.rows - 1; y++) for (const x of [0, D.cols - 0.55]) b.push([y + 0.4, g => stone(g, X(x), Y(y), TS * 0.55, TS, y + x)]); return b; }
 
-  function puff(x, y, color, n) {
-    for (let i = 0; i < (n || 6); i++) {
-      const a = Math.random() * Math.PI * 2, sp = 20 + Math.random() * 60;
-      parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 20, life: 0.5 + Math.random() * 0.4, max: 0.9, color, r: 2 + Math.random() * 3 });
-    }
+  // ---------- people ----------
+  /** Soldier standing on the origin, facing right. `o`: side, type, run, aim (gun angle), kick, pinned. */
+  function soldier(ctx, t, o) {
+    const c = SIDE[o.side], s = o.run ? Math.sin(t * 14) : 0, low = o.pinned ? 7 : 0; FX.shadow(ctx, 1, 1, 12, 5, 0.35); ctx.save(); ctx.translate(0, o.run ? -Math.abs(Math.cos(t * 14)) * 2 : 0); for (const d of [-1, 1]) { ctx.save(); ctx.translate(d * 3.6, -9 + low * 0.6); ctx.rotate(s * d * 0.6 + (o.pinned ? -0.8 : 0)); FX.box(ctx, -3, -1, 6, 10, 2); FX.ink(ctx, c[1], 1.8, INK); FX.box(ctx, -3, 6, 8, 4.4, 2); FX.ink(ctx, "#4a3424", 1.6, INK); ctx.restore(); } ctx.translate(0, low); FX.box(ctx, -12, -21, 7, 12, 3); FX.ink(ctx, "#a88454", 1.8, INK); FX.box(ctx, -8, -24, 16, 16, 5); FX.ink(ctx, c[0], 2, INK); FX.box(ctx, -8, -13, 16, 3.4, 1); ctx.fillStyle = "#4a3424"; ctx.fill();
+    if (o.type === "medic") { FX.disc(ctx, 0, -17.5, 4.8); FX.ink(ctx, "#fff", 1.4, INK); ctx.fillStyle = "#e8404a"; ctx.fillRect(-1.2, -21, 2.4, 7); ctx.fillRect(-3.5, -18.7, 7, 2.4); } FX.disc(ctx, 0.5, -30, 8.2, 7.6); FX.ink(ctx, "#ffd0a4", 1.9, INK); for (const x of [2, 6.2]) { FX.disc(ctx, x, -29.6, 1.2, 1.8); ctx.fillStyle = INK; ctx.fill(); } ctx.beginPath(); ctx.arc(0, -31.5, 9.6, Math.PI, 0); ctx.closePath(); FX.ink(ctx, o.type === "medic" ? "#f4f0e4" : o.side === "player" ? "#5c7a48" : "#6c6660", 2, INK); FX.box(ctx, -11, -33, 23, 3.6, 2); FX.ink(ctx, o.type === "medic" ? "#d8d0bc" : o.side === "player" ? "#4a6438" : "#55504c", 1.6, INK); ctx.save(); ctx.beginPath(); ctx.arc(0, -31.5, 9, Math.PI, 0); ctx.clip(); FX.disc(ctx, -3, -39, 4, 2.6); ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.fill(); ctx.restore();
+    ctx.save(); ctx.translate(3, -17); ctx.rotate(o.aim || 0); ctx.translate(-(o.kick || 0), 0); if (o.type === "mg") { FX.box(ctx, -4, -4, 13, 8, 2); FX.ink(ctx, "#6a7078", 1.8, INK); FX.box(ctx, 8, -2, 18, 4, 1); FX.ink(ctx, "#4a5058", 1.6, INK); FX.box(ctx, 1, 2, 7, 7, 2); FX.ink(ctx, "#7c8a4a", 1.6, INK); } else if (o.type === "medic") { FX.box(ctx, 0, -2, 10, 3.6, 1); FX.ink(ctx, "#4a5058", 1.6, INK); } else { FX.box(ctx, -6, -2, 15, 4.6, 2); FX.ink(ctx, "#a06a3c", 1.7, INK); FX.box(ctx, 8, -1.5, 15, 2.6, 1); FX.ink(ctx, "#4a5058", 1.4, INK); } for (const x of [0, 8]) { FX.disc(ctx, x, 2.4, 2.8); FX.ink(ctx, "#ffd0a4", 1.4, INK); } ctx.restore(); ctx.restore();
+  }
+  function banner(ctx, x, y, h, c, t, k) { FX.box(ctx, x - 2, y - h, 4, h, 1); FX.ink(ctx, "#f0e4cc", 2, INK); FX.disc(ctx, x, y - h - 2, 3.4); FX.ink(ctx, "#ffd24a", 1.8, INK); const w = 30 * k, q = 19 * k; ctx.beginPath(); ctx.moveTo(x + 2, y - h + 2); for (let i = 0; i <= 6; i++) ctx.lineTo(x + 2 + w * i / 6, y - h + 2 + Math.sin(t * 5 - i * 0.9) * i * 0.5 * k); for (let i = 6; i >= 0; i--) ctx.lineTo(x + 2 + w * i / 6 - (i === 6 ? 5 * k : 0), y - h + 2 + q + Math.sin(t * 5 - i * 0.9) * i * 0.5 * k); ctx.closePath(); FX.ink(ctx, c, 2.2 * Math.max(1, k * 0.7), INK); }
+
+  // ---------- battle ----------
+  function react(s) {
+    if (!prev || prev.s !== s) { prev = { s, u: new Map(), own: s.flags.map(f => f.owner) }; FX.clear(); } for (const u of s.units) { const q = prev.u.get(u) || { cd: u.cooldown, hp: u.hp, x: u.x, y: u.y, alive: true, run: 0, face: u.side === "player" ? 1 : -1 }, x = X(u.x), y = Y(u.y); prev.u.set(u, q); const m = FX.mem(u);
+      if (u.alive && u.cooldown > q.cd + 0.05) { m.kick = 5; m.aimT = 0.5; let tgt = null, bd = 99; for (const e of s.units) { if (e.side === u.side || (!e.alive && !prev.u.get(e)?.alive)) continue; const d = Math.hypot(e.x - u.x, e.y - u.y), a = Math.atan2(e.y - u.y, e.x - u.x) - u.angle; if (Math.abs(Math.sin(a)) * d < 0.6 && Math.cos(a) > 0 && d < bd) { bd = d; tgt = e; } } const mx = x + Math.cos(u.angle) * 24, my = y - 17 + Math.sin(u.angle) * 24; FX.emit({ kind: "dot", x: mx, y: my, life: 0.08, size: 7, color: "#fff2a0" }); FX.burst(2, 30, { kind: "smoke", x: mx, y: my, life: 0.5, size: 4, grow: 10, color: "#f0ece0" }); if (tgt) { m.tr = { x: X(tgt.x), y: Y(tgt.y) - 16, l: 0.09, mx, my }; if (Math.random() < 0.6) FX.burst(3, 70, { kind: "chunk", x: X(tgt.x) + (Math.random() - 0.5) * 22, y: Y(tgt.y), life: 0.4, size: 2, color: "#a88454", g: 160 }); } }
+      if (u.hp > q.hp) FX.emit({ kind: "text", str: "+" + Math.round(u.hp - q.hp), x, y: y - 46, vx: 0, vy: -26, life: 0.9, size: 13, color: "#a0ff9a" }); if (!u.alive && q.alive) { FX.burst(8, 60, { kind: "smoke", x, y: y - 10, life: 0.7, size: 8, grow: 14, color: "#e8dcc4" }); q.alive = false; } const moved = Math.hypot(u.x - q.x, u.y - q.y); q.run = moved > 0.002 ? 0.15 : Math.max(0, q.run - FX.view.dt); if (Math.abs(Math.cos(u.angle)) > 0.2) q.face = Math.cos(u.angle) >= 0 ? 1 : -1; q.cd = u.cooldown; q.hp = u.hp; q.x = u.x; q.y = u.y; } s.flags.forEach((f, i) => { if (f.owner !== prev.own[i]) { prev.own[i] = f.owner; if (f.owner) { FX.burst(24, 150, { kind: "chunk", x: X(f.x), y: Y(f.y) - 50, life: 1.1, size: 3.5, color: SIDE[f.owner][2], g: 180 }); FX.emit({ kind: "text", str: f.owner === "player" ? "Flag taken!" : "Flag lost!", x: X(f.x), y: Y(f.y) - 70, vx: 0, vy: -22, life: 1.5, size: 18, color: "#fff" }); } } });
+  }
+  function battle(ctx, s, v, ui) {
+    const t = v.t; react(s); ctx.drawImage(FX.layer("field", v.w, v.h, g => field(g, v)), v.x, v.y, v.w, v.h); blocks = blocks || layout(); const cast = blocks.map(b => [b[0], () => b[1](ctx, t)]);
+    for (const f of s.flags) { const x = X(f.x), y = Y(f.y), who = f.owner || (f.cap.player >= f.cap.enemy ? "player" : "enemy"), pct = f.owner ? 1 : Math.max(f.cap.player, f.cap.enemy); ctx.setLineDash([7, 7]); ctx.lineDashOffset = -t * 10; ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 2; FX.disc(ctx, x, y, D.rules.captureRadius * TS); ctx.stroke(); ctx.setLineDash([]); FX.disc(ctx, x, y + 4, 15, 8); FX.ink(ctx, "#a89c84", 2.2, INK); if (pct > 0) { ctx.strokeStyle = INK; ctx.lineWidth = 7; ctx.beginPath(); ctx.ellipse(x, y + 4, 18, 10, 0, -Math.PI / 2, -Math.PI / 2 + pct * FX.TAU); ctx.stroke(); ctx.strokeStyle = SIDE[who][2]; ctx.lineWidth = 4; ctx.stroke(); } cast.push([f.y, () => banner(ctx, x, y + 4, 58, f.owner ? SIDE[f.owner][2] : "#ffe27a", t + f.x, 0.95)]); }
+    for (const u of s.units) { const x = X(u.x), y = Y(u.y) + 8, q = prev.u.get(u), m = FX.mem(u); if (!u.alive) { cast.push([u.y, () => { FX.box(ctx, x - 2, y - 17, 4, 18, 1); FX.ink(ctx, "#a06a3c", 1.6, INK); ctx.beginPath(); ctx.arc(x, y - 15, 8, Math.PI, 0); ctx.closePath(); FX.ink(ctx, u.side === "player" ? "#5c7a48" : "#6c6660", 1.9, INK); }]); continue; }
+      FX.disc(ctx, x, y, 15, 7.5); ctx.fillStyle = SIDE[u.side][2]; ctx.globalAlpha = 0.45; ctx.fill(); ctx.globalAlpha = 1; ctx.strokeStyle = u.selected ? "#fff" : SIDE[u.side][2]; ctx.lineWidth = u.selected ? 3.4 : 1.8; if (u.selected) FX.disc(ctx, x, y, 18 + Math.sin(t * 6), 9.4); ctx.stroke();
+      cast.push([u.y + 0.2, () => { m.kick = (m.kick || 0) * Math.exp(-12 * v.dt); m.aimT = Math.max(0, (m.aimT || 0) - v.dt); const k = u.type === "mg" ? 1.14 : 1, a = q.face > 0 ? u.angle : Math.PI - u.angle; ctx.save(); ctx.translate(x, y); ctx.scale(q.face * k, k); soldier(ctx, t + u.id, { side: u.side, type: u.type, run: q.run > 0, aim: m.aimT > 0 || q.run <= 0 ? Math.atan2(Math.sin(a), Math.cos(a)) : 0.4, kick: m.kick, pinned: u.pinned }); ctx.restore(); if (u.hp < u.maxHp || u.selected) FX.bar(ctx, x - 15, y - 54, 30, 6.5, u.hp / u.maxHp, u.hp / u.maxHp > 0.4 ? ["#b4f08a", "#4aa84a"] : ["#ff9a7a", "#d83a2c"]); if (u.supp > 5) FX.bar(ctx, x - 15, y - 47, 30, 4.6, u.supp / 100, ["#ffe27a", "#f0a02a"]); if (u.pinned) FX.text(ctx, "Pinned", x, y - 62, { font: FONT, size: 11, color: "#ffe27a", line: INK, width: 3.4 }); }]); }
+    cast.sort((a, b) => a[0] - b[0]).forEach(c => c[1]()); const now = performance.now() / 1000; let order = null;
+    for (const u of s.units) { const m = FX.mem(u); if (m.tr && (m.tr.l -= v.dt) > 0) { ctx.strokeStyle = "#fff6b0"; ctx.lineWidth = 2.2; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.moveTo(m.tr.mx, m.tr.my); ctx.lineTo(m.tr.x, m.tr.y); ctx.stroke(); ctx.globalAlpha = 1; } if (u._fx) { if (now - u._fx.t < 1.2) order = u._fx; else u._fx = null; } } if (order) { const k = (now - order.t) / 1.2, x = X(order.x), y = Y(order.y); ctx.globalAlpha = 1 - k; ctx.strokeStyle = "#fff2a0"; ctx.lineWidth = 3; FX.disc(ctx, x, y, 8 + k * 16, 5 + k * 9); ctx.stroke(); const b = y - 8 - Math.abs(Math.sin(k * 8)) * 8; FX.poly(ctx, [x - 8, b - 12, x + 8, b - 12, x, b]); FX.ink(ctx, "#ffe27a", 2, INK); ctx.globalAlpha = 1; }
+    FX.particles(ctx); FX.vignette(ctx, 0.32, "#2a2408"); const d = ui && ui.drag; if (d) { const x = X(Math.min(d[0].x, d[1].x)), y = Y(Math.min(d[0].y, d[1].y)), w = Math.abs(d[1].x - d[0].x) * TS, h = Math.abs(d[1].y - d[0].y) * TS; FX.box(ctx, x, y, w, h, 4); ctx.fillStyle = "rgba(120,190,255,.2)"; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke(); }
   }
 
-  function render(ctx, s, view, t) {
-    const D = root.GF_DATA, C = D.colors;
-    const W = D.cols, H = D.rows;
-    const dt = Math.min(0.05, Math.max(0.001, t - lastFrame || 0.016));
-    lastFrame = t;
-
-    // step renderer particles
-    for (const pt of parts) { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 60 * dt; pt.life -= dt; }
-    parts = parts.filter(p => p.life > 0);
-    if (parts.length > 400) parts.splice(0, parts.length - 400);
-
-    const ts = Math.min(view.w / W, view.h / H) * 0.94;
-    const ox = (view.w - W * ts) / 2, oy = (view.h - H * ts) / 2 - ts * 0.4;
-    const px = (x) => ox + x * ts, py = (y) => oy + y * ts;
-
-    // ---- backdrop: evening farmland ----
-    const sky = ctx.createLinearGradient(0, 0, 0, view.h);
-    sky.addColorStop(0, "#1a2030");
-    sky.addColorStop(0.5, "#2c3226");
-    sky.addColorStop(1, "#171a12");
-    ctx.fillStyle = sky; ctx.fillRect(0, 0, view.w, view.h);
-
-    // board shadow
-    ctx.fillStyle = "rgba(0,0,0,0.45)";
-    ctx.fillRect(ox - 6, oy - 2, W * ts + 12, H * ts + 14);
-
-    // ---- tiles ----
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const c = D.map[y][x];
-      const X = px(x), Y = py(y);
-      if (c === "#" || c === "h") {
-        const hgt = c === "#" ? ts * 0.9 : ts * 0.55;
-        // side face (dirt/rubble base)
-        ctx.fillStyle = c === "#" ? "#3a342c" : "#1c3018";
-        ctx.fillRect(X, Y + hgt * 0.35, ts, ts - hgt * 0.35 + 2);
-        // top face
-        if (c === "#") {
-          // ruined building / rubble block
-          const g = ctx.createLinearGradient(X, Y, X, Y + ts - hgt * 0.35);
-          g.addColorStop(0, "#4a4f5c"); g.addColorStop(1, "#2c303c");
-          ctx.fillStyle = g;
-          ctx.fillRect(X + 1, Y, ts - 2, ts - hgt * 0.35 - 1);
-          // broken roofline + windows
-          ctx.fillStyle = "#1c1f28";
-          ctx.fillRect(X + ts * 0.2, Y + ts * 0.18, ts * 0.6, ts * 0.3);
-          ctx.fillStyle = "rgba(255,210,120,0.25)";
-          for (let wy = 0; wy < 2; wy++) for (let wx = 0; wx < 3; wx++) {
-            if ((x * 7 + y * 13 + wx * 5 + wy) % 4 === 0) continue;
-            ctx.fillRect(X + ts * (0.28 + wx * 0.18), Y + ts * (0.24 + wy * 0.14), ts * 0.1, ts * 0.09);
-          }
-          ctx.fillStyle = "rgba(255,255,255,0.08)";
-          ctx.fillRect(X + 1, Y, ts - 2, ts * 0.1);
-        } else {
-          // hedgerow: leafy mound
-          const g = ctx.createRadialGradient(X + ts / 2, Y + ts * 0.3, 2, X + ts / 2, Y + ts * 0.45, ts * 0.6);
-          g.addColorStop(0, "#3f7a3a"); g.addColorStop(1, "#1d4a2a");
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.ellipse(X + ts / 2, Y + ts * 0.42, ts * 0.48, ts * (0.34 - hgt * 0.1), 0, 0, Math.PI * 2);
-          ctx.fill();
-          // leaf speckles
-          ctx.fillStyle = "rgba(120,200,90,0.5)";
-          for (let i = 0; i < 6; i++) {
-            const lx = X + ts * (0.2 + ((x * 31 + y * 17 + i * 13) % 60) / 100);
-            const ly = Y + ts * (0.25 + ((x * 11 + y * 29 + i * 7) % 40) / 100);
-            ctx.fillRect(lx, ly, 2, 2);
-          }
-        }
-      } else {
-        // farmland: plowed rows with variation
-        ctx.fillStyle = ((x + y) % 2) ? C.ground : "#28301f";
-        ctx.fillRect(X, Y, ts, ts);
-        ctx.strokeStyle = "rgba(0,0,0,0.12)"; ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(X, Y + ts / 2); ctx.lineTo(X + ts, Y + ts / 2);
-        ctx.moveTo(X + ts / 2, Y); ctx.lineTo(X + ts / 2, Y + ts);
-        ctx.stroke();
-        // flag tile marker
-        if (D.map[y][x] === "F" || s.flags.some(f => Math.floor(f.x) === x && Math.floor(f.y) === y)) {
-          ctx.fillStyle = "rgba(232,201,106,0.12)";
-          ctx.fillRect(X, Y, ts, ts);
-        }
-      }
-    }
-
-    // board edge frame
-    ctx.strokeStyle = "#4a4436"; ctx.lineWidth = 6;
-    ctx.strokeRect(ox - 4, oy - 4, W * ts + 8, H * ts + 8);
-
-    // ---- flags ----
-    for (const f of s.flags) {
-      const fx = px(f.x), fy = py(f.y);
-      const col = f.owner === "player" ? C.flagP : f.owner === "enemy" ? C.flagE : C.flag;
-      // pole shadow + pole
-      ctx.strokeStyle = "#6b6250"; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(fx + 2, fy + ts * 0.15); ctx.lineTo(fx + 2, fy - ts * 0.6); ctx.stroke();
-      // waving pennant
-      const wave = Math.sin(t * 5 + f.x) * ts * 0.06;
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.moveTo(fx, fy - ts * 0.58);
-      ctx.quadraticCurveTo(fx + ts * 0.28, fy - ts * 0.5 + wave, fx + ts * 0.52, fy - ts * 0.38 + wave);
-      ctx.lineTo(fx, fy - ts * 0.28);
-      ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.4)"; ctx.lineWidth = 1; ctx.stroke();
-      // base ring
-      ctx.strokeStyle = "rgba(232,201,106,0.5)"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(fx, fy + ts * 0.12, ts * 0.3, ts * 0.12, 0, 0, Math.PI * 2); ctx.stroke();
-      // capture progress arc
-      const prog = Math.max(f.cap.player, f.cap.enemy);
-      const side = f.cap.player >= f.cap.enemy ? "player" : "enemy";
-      if (prog > 0.02) {
-        ctx.strokeStyle = side === "player" ? C.flagP : C.flagE;
-        ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.arc(fx, fy + ts * 0.12, ts * 0.42, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2); ctx.stroke();
-      }
-      if (f.owner) {
-        FX.text(ctx, f.owner === "player" ? "P" : "E", fx, fy + ts * 0.72, Math.round(ts * 0.42), col, { bold: true, align: "center" });
-      }
-    }
-
-    // death-puff detection over ALL units (dead ones vanish from draw list)
-    for (const u of s.units) {
-      const prev = lastHp.get(u.id);
-      if (prev !== undefined && prev > 0 && u.hp <= 0) {
-        puff(px(u.x), py(u.y), u.side === "player" ? C.player : C.enemy, 8);
-      }
-      lastHp.set(u.id, u.hp);
-    }
-
-    // ---- units ----
-    const units = s.units.filter(u => u.alive && u.hp > 0).sort((a, b) => a.y - b.y);
-    for (const u of units) {
-      const ux = px(u.x), uy = py(u.y);
-      const r = u.def.radius * ts * 1.5;
-      const col = u.side === "player" ? C.player : C.enemy;
-      const pinned = u.pinned;
-
-      // shadow
-      ctx.fillStyle = "rgba(0,0,0,0.4)";
-      ctx.beginPath(); ctx.ellipse(ux + r * 0.2, uy + r * 0.45, r, r * 0.5, 0, 0, Math.PI * 2); ctx.fill();
-
-      // order marker under unit
-      if (u.order) {
-        const mx = px(u.order.x), my = py(u.order.y);
-        const pulse = 0.5 + 0.5 * Math.sin(t * 6);
-        ctx.strokeStyle = `rgba(255,220,90,${0.4 + pulse * 0.4})`; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(mx, my, ts * 0.18 + pulse * 2, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = `rgba(255,220,90,${0.5 + pulse * 0.3})`;
-        ctx.beginPath(); ctx.arc(mx, my, 2.5, 0, Math.PI * 2); ctx.fill();
-      }
-
-      ctx.save();
-      ctx.translate(ux, uy); ctx.rotate(u.angle);
-      const body = pinned ? "#6b6f78" : col;
-
-      if (u.type === "mg") {
-        // MG team: wider silhouette, tripod gun + ammo box
-        FX.glow(ctx, 0, 0, r * 1.3, body, 0.15);
-        ctx.fillStyle = FX.shade(body, -0.3);
-        // tripod legs
-        ctx.strokeStyle = "#2a2d33"; ctx.lineWidth = 3; ctx.lineCap = "round";
-        ctx.beginPath(); ctx.moveTo(-r * 0.5, -r * 0.2); ctx.lineTo(-r * 0.9, -r * 0.7); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(-r * 0.5, r * 0.2); ctx.lineTo(-r * 0.9, r * 0.7); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(-r * 0.5, 0); ctx.lineTo(-r * 1.1, 0); ctx.stroke();
-        // gun body
-        ctx.fillStyle = body;
-        ctx.beginPath(); ctx.ellipse(0, 0, r * 0.9, r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
-        // ammo can
-        ctx.fillStyle = "#4a4436";
-        ctx.fillRect(-r * 0.3, r * 0.55, r * 0.5, r * 0.35);
-        // barrel
-        ctx.fillStyle = "#1c1e24";
-        ctx.fillRect(r * 0.6, -r * 0.12, r * 0.9, r * 0.24);
-        // crew helmet
-        ctx.fillStyle = "#3d4433";
-        ctx.beginPath(); ctx.arc(r * 0.25, 0, r * 0.32, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "#22251c"; ctx.lineWidth = 1.5; ctx.stroke();
-      } else {
-        // rifleman / medic: torso + head + rifle
-        // legs hint
-        ctx.fillStyle = FX.shade(body, -0.35);
-        ctx.beginPath(); ctx.ellipse(-r * 0.35, 0, r * 0.4, r * 0.75, 0, 0, Math.PI * 2); ctx.fill();
-        // torso
-        ctx.fillStyle = body;
-        ctx.beginPath(); ctx.ellipse(0, 0, r * 0.95, r * 0.62, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "rgba(0,0,0,0.45)"; ctx.lineWidth = 1.5; ctx.stroke();
-        // backpack
-        ctx.fillStyle = FX.shade(body, -0.2);
-        ctx.beginPath(); ctx.ellipse(-r * 0.35, 0, r * 0.35, r * 0.42, 0, 0, Math.PI * 2); ctx.fill();
-        // medic armband / rifle
-        if (u.type === "medic") {
-          ctx.fillStyle = "#f2f2f2";
-          ctx.fillRect(r * 0.1, -r * 0.5, r * 0.5, r * 0.22);
-          ctx.fillStyle = "#c0392b";
-          ctx.fillRect(r * 0.28, -r * 0.42, r * 0.14, r * 0.06);
-          ctx.fillRect(r * 0.33, -r * 0.47, r * 0.04, r * 0.16);
-          // medic bag
-          ctx.fillStyle = "#e8e4d8";
-          ctx.fillRect(-r * 0.5, r * 0.4, r * 0.35, r * 0.3);
-          ctx.fillStyle = "#c0392b";
-          ctx.fillRect(-r * 0.42, r * 0.48, r * 0.19, r * 0.06);
-        } else {
-          // rifle held forward
-          ctx.fillStyle = "#3a2f22";
-          ctx.fillRect(r * 0.5, -r * 0.1, r * 1.1, r * 0.16);
-          ctx.fillStyle = "#22201c";
-          ctx.fillRect(r * 1.35, -r * 0.13, r * 0.3, r * 0.22);
-        }
-        // helmet
-        ctx.fillStyle = pinned ? "#555a63" : (u.side === "player" ? "#4a5a3a" : "#5a4a42");
-        ctx.beginPath(); ctx.arc(r * 0.35, 0, r * 0.38, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "rgba(0,0,0,0.5)"; ctx.lineWidth = 1.5; ctx.stroke();
-        // helmet brim
-        ctx.fillStyle = "rgba(0,0,0,0.25)";
-        ctx.beginPath(); ctx.ellipse(r * 0.35, 0, r * 0.42, r * 0.16, 0, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.restore();
-
-      // pinned indicator
-      if (pinned) {
-        FX.text(ctx, "!", ux, uy - r - ts * 0.3, Math.round(ts * 0.5), "#ffd54f", { bold: true, align: "center" });
-      }
-
-      // hp + suppression bars
-      const bw = r * 2.4, bx = ux - bw / 2, by = uy - r - ts * 0.28;
-      ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(bx - 1, by - 1, bw + 2, 9);
-      ctx.fillStyle = u.hp / u.maxHp > 0.4 ? "#7ee08a" : "#ff7a5a";
-      ctx.fillRect(bx, by, bw * Math.max(0, u.hp / u.maxHp), 3.5);
-      if (u.supp > 5) {
-        ctx.fillStyle = "#e8c96a";
-        ctx.fillRect(bx, by + 4.5, bw * Math.min(1, u.supp / 100), 2);
-      }
-      // selection ring
-      if (u.selected) {
-        ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 2;
-        ctx.setLineDash([5, 4]); ctx.lineDashOffset = -t * 20;
-        ctx.beginPath(); ctx.arc(ux, uy, r + 4, 0, Math.PI * 2); ctx.stroke();
-        ctx.setLineDash([]);
-      }
-    }
-
-    // ---- renderer particles ----
-    for (const pt of parts) {
-      ctx.globalAlpha = Math.max(0, pt.life / pt.max);
-      ctx.fillStyle = pt.color;
-      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-
-    // cleanup stale hp map entries
-    const live = new Set(units.map(u => u.id));
-    for (const k of lastHp.keys()) if (!live.has(k)) lastHp.delete(k);
-
-    FX.vignette(ctx, view.w, view.h, 0.35);
+  // ---------- title ----------
+  function dawn(g, w, h) {
+    g.fillStyle = FX.fade(g, 0, 0, 0, h * 0.7, ["#4a6a9c", "#d88a6a", "#ffd890"]); g.fillRect(0, 0, w, h); FX.glow(g, w / 2, h * 0.56, 300, "#ffd890", 0.9); FX.disc(g, w / 2, h * 0.56, 46); g.fillStyle = "#fff4cc"; g.fill(); for (let i = 0; i < 8; i++) { const x = FX.rnd(i + 2) * w, y = h * (0.06 + FX.rnd(i + 9) * 0.34); g.fillStyle = "rgba(255,226,200,.45)"; g.beginPath(); for (let k = 0; k < 5; k++) { g.moveTo(x + k * 26 + 24, y); g.ellipse(x + k * 26, y, 34, 9 + (k % 3) * 4, 0, 0, FX.TAU); } g.fill(); }
+    [["#8c7a74", 0.56, 34], ["#6c7c56", 0.62, 26], ["#587a3e", 0.7, 20]].forEach(([c, y, a], k) => { g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w + 10; x += 10) g.lineTo(x, h * y - Math.sin(x * 0.008 + k * 2) * a); g.lineTo(w, h); g.closePath(); g.fillStyle = c; g.fill(); if (k === 1) { const bx = w * 0.78, by = h * 0.63; g.fillStyle = "#4c4038"; g.fillRect(bx, by - 30, 70, 34); FX.poly(g, [bx - 8, by - 28, bx + 10, by - 54, bx + 60, by - 54, bx + 78, by - 28]); g.fillStyle = "#8c4434"; g.fill(); g.fillStyle = "#ffe09a"; g.fillRect(bx + 14, by - 20, 10, 10); g.fillRect(bx + 44, by - 20, 10, 10); } }); g.fillStyle = FX.fade(g, 0, h * 0.7, 0, h, ["rgba(0,0,0,0)", "rgba(30,40,14,.7)"]); g.fillRect(0, h * 0.6, w, h * 0.4); for (let i = 0; i < 18; i++) { const x = i / 17 * w, e = Math.abs(i / 17 - 0.5) * 2; leafy(g, x, h * (0.78 - e * 0.04), 20 + e * 20, i, ["#5c9444", "#2c5c30"]); }
   }
+  function title(ctx, v) { const t = v.t, b = v.y + v.h - 22, low = root.innerHeight < 460; prev = null; ctx.drawImage(FX.layer("dawn", v.w, v.h, dawn), v.x, v.y, v.w, v.h); const put = (x, k, f, o) => { ctx.save(); ctx.translate(x, b); ctx.scale(k * f, k); soldier(ctx, t, o); ctx.restore(); }, m = VW / 2, w = low ? v.w * 0.36 : 150; banner(ctx, m, b, low ? 96 : 150, "#5aa7ff", t, low ? 1.6 : 2.6); put(m - w, 3.1, 1, { side: "player", type: "rifle", aim: -0.12 }); put(m + w * 1.08, 3.3, -1, { side: "player", type: "mg", aim: -0.06 }); put(m + w * 0.5, 2.8, -1, { side: "player", type: "medic", aim: 0.3 }); for (let i = 0; i < 9; i++) { const x = v.x + (i + 0.4) / 9 * v.w; leafy(ctx, x, v.y + v.h + 6, 30, i * 2, ["#4c8440", "#244c2a"]); } FX.vignette(ctx, 0.5, "#241408"); }
 
-  root.GF_RENDER = { render };
+  /** Draws one frame. `ui.drag` holds the two selection corners in tiles. Without a game it draws the title backdrop. */
+  function render(ctx, s, ui) { const v = FX.begin(ctx, VW, VH); if (s) battle(ctx, s, v, ui); else title(ctx, v); }
+  /** Board position, in tiles, under a point on the page. */
+  function toWorld(px, py) { const v = FX.view; return { x: (v.x + px / root.innerWidth * v.w - OX) / TS, y: (v.y + py / root.innerHeight * v.h - OY) / TS }; }
+
+  root.GF_RENDER = { render, toWorld };
   if (typeof module !== "undefined" && module.exports) module.exports = root.GF_RENDER;
 })(typeof window !== "undefined" ? window : globalThis);

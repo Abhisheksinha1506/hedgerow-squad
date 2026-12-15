@@ -7,15 +7,16 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+<canvas id="scene"></canvas>
 <div id="app">
 
   <section id="screen-title" class="screen">
     <div class="title-block">
-      <div class="title-kicker">WWII TACTICS</div>
-      <h1>HEDGEROW SQUAD</h1>
+      <div class="title-kicker">WWII tactics</div>
+      <h1>Hedgerow Squad</h1>
       <p class="title-tag">Hold the line. Take the flags. Spend the squad wisely.</p>
       <div class="title-buttons">
-        <button id="btnNew" class="btn primary">NEW MISSION</button>
+        <button id="btnNew" class="btn primary">New mission</button>
       </div>
       <div class="title-foot">Runs in your browser</div>
     </div>
@@ -23,58 +24,58 @@
 
   <section id="screen-briefing" class="screen">
     <div class="panel narrow">
-      <h2>BRIEFING</h2>
+      <h2>Briefing</h2>
       <p>Two flags. Two squads. One field.</p>
       <ul class="brief-list">
-        <li>Drag to select troops · right-click to move</li>
+        <li>Drag to select troops. Right-click to move them</li>
         <li>Units fire automatically at visible enemies in range</li>
-        <li>Hedgerows and rubble block sight and movement — stand near them for cover</li>
-        <li>Suppression pins troops; the medic keeps the line alive</li>
-        <li>Hold both flags to win — or wipe the enemy squad</li>
+        <li>Hedgerows and rubble block sight and movement. Stand near them for cover</li>
+        <li>Suppression pins troops. The medic keeps the line alive</li>
+        <li>Hold both flags to win, or wipe the enemy squad</li>
       </ul>
-      <button id="btnBegin" class="btn primary">DEPLOY</button>
+      <button id="btnBegin" class="btn primary">Deploy</button>
     </div>
   </section>
 
   <section id="screen-play" class="screen">
     <header id="hud">
-      <div class="hud-left"><span id="squadText">SQUAD 5/5 · HOSTILES 5/5</span></div>
+      <div class="hud-left"><span id="squadText">Squad 5 of 5 · Hostiles 5 of 5</span></div>
       <div class="hud-mid"><span id="flagText"></span><span id="timeText"></span></div>
       <div class="hud-right">
-        <button id="btnAll" class="btn small">SELECT ALL (A)</button>
-        <button id="muteBtn" class="btn small">SOUND</button>
-        <button id="btnPause" class="btn small">PAUSE</button>
+        <button id="btnAll" class="btn small">Select all (A)</button>
+        <button id="muteBtn" class="btn small">Sound on</button>
+        <button id="btnPause" class="btn small">Pause</button>
       </div>
     </header>
-    <div id="stage"><canvas id="scene" width="960" height="540"></canvas></div>
-    <footer class="hint">Drag-select · right-click move · A select all · Esc quit</footer>
+    <footer class="hint">Drag to select · Right-click to move · A selects all · Esc quits</footer>
   </section>
 
   <section id="screen-pause" class="screen">
     <div class="panel narrow">
-      <h2>PAUSED</h2>
+      <h2>Paused</h2>
       <div class="title-buttons">
-        <button id="btnResume" class="btn primary">RESUME</button>
-        <button id="btnQuitTitle" class="btn">QUIT TO TITLE</button>
+        <button id="btnResume" class="btn primary">Resume</button>
+        <button id="btnQuitTitle" class="btn">Quit to title</button>
       </div>
     </div>
   </section>
 
   <section id="screen-end" class="screen">
     <div class="panel narrow">
-      <h2 id="endTitle">MISSION COMPLETE</h2>
+      <h2 id="endTitle">Mission complete</h2>
       <p id="endText"></p>
       <p id="endStats" class="dim"></p>
       <div class="title-buttons">
-        <button id="btnAgain" class="btn primary">NEW MISSION</button>
-        <button id="btnTitle2" class="btn">TITLE</button>
+        <button id="btnAgain" class="btn primary">New mission</button>
+        <button id="btnTitle2" class="btn">Title</button>
       </div>
     </div>
   </section>
 
 </div>
-<script src="js/fx.js"></script><script src="js/data.js"></script>
+<script src="js/data.js"></script>
 <script src="js/sim.js"></script>
+<script src="js/fx.js"></script>
 <script src="js/render.js"></script>
 <script src="js/game.js"></script>
 <a id="source-link" href="https://github.com/Abhisheksinha1506/hedgerow-squad" target="_blank" rel="noopener" style="position:fixed;right:6px;bottom:4px;z-index:9999;font:11px/1.4 system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.45);padding:2px 7px;border-radius:4px;text-decoration:none;opacity:.6">Source on GitHub</a>
