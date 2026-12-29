@@ -8,6 +8,9 @@ Lead a five-soldier squad in small tactical battles with cover, suppression, lin
 
 **Play it:** https://hedgerow-squad.vercel.app
 
+
+![hedgerow-squad Architecture](docs/architecture.svg)
+
 ## Features
 
 - **Five-unit squads** — three riflemen, one medic, one MG team per
